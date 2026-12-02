@@ -1,6 +1,7 @@
 # swift-pjsua
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/laconicman/swift-pjsua)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 An idiomatic, **Swift-only async** wrapper over PJSIP's high-level **C** API (pjsua1),
 built on the prebuilt [`swift-pjsip`](https://github.com/laconicman/swift-pjsip) binary.
@@ -138,8 +139,24 @@ This package is being built iteratively against a roadmap (M1 → M4).
 
 ## Licensing
 
-PJSIP is dual-licensed (GPLv2+ / commercial). `swift-pjsip` is built **with G.729**
-(`bcg729`, GPLv3 + patent considerations) because Opus cannot transcode G.729 on the wire.
-A production / App Store build therefore needs the appropriate PJSIP commercial license and
-G.729 patent terms. This wrapper changes none of that — it only re-exposes the prebuilt
-binary's capabilities.
+**This package** (`SwiftPJSUA`, `SwiftPJSUAKit`, docs, tests): [MIT](LICENSE).
+
+It is a wrapper, not a redistribution: the PJSIP code lives in the
+[`swift-pjsip`](https://github.com/laconicman/swift-pjsip) binary this package
+depends on, and that binary's licenses are unchanged by anything here. Read them
+before shipping:
+
+- **PJSIP**: [GPL v2 or later](https://www.pjsip.org/licensing.htm), or a
+  commercial license from Teluu.
+- **bcg729** (G.729 codec, in the binary): [GPL v3](https://github.com/BelledonneCommunications/bcg729),
+  or commercial licensing from Belledonne Communications — the binary is built
+  with it because Opus cannot transcode G.729 on the wire.
+- **libopus** (Opus): BSD-3-Clause plus the Opus patent licence (a royalty-free
+  grant from the Xiph.Org/Skype/Broadcom contributors).
+- **libvpx** (VP8/VP9): BSD-3-Clause plus the libvpx `PATENTS` grant.
+
+A production / App Store build therefore needs the appropriate PJSIP commercial
+license and G.729 patent terms — G.729 patents have expired worldwide, but codec
+licensing ≠ patent licensing; verify your obligations for your jurisdiction and
+distribution model. MIT on this repo covers only the Swift sources; it does not
+extend to the linked binary.

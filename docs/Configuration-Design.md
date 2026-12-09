@@ -1,8 +1,9 @@
 # Configuration & credentials — design draft
 
-**Status: draft, 2026-07-17.** Pre-implementation DeepWiki consult on the pjsua config surface is
-in flight; §5 lists what may still move. Post-implementation review is planned per the standing
-deep-consult rule.
+**Status: draft, 2026-07-17.** The pre-implementation DeepWiki consult on the pjsua config surface
+and its post-implementation review are both done, in one thread:
+<https://deepwiki.com/search/five-questions-about-the-pjsua_b5a757a3-8914-41e8-b69c-417c26a029bf?mode=deep>.
+§5 lists what may still move.
 
 Consolidates the config-shaped debt — **TD-16** (no outbound-proxy surface), **TD-18** (transport
 port model), **TD-14** (STUN/ICE/DNS unexposed), codec priority (D-CONFIG-7, shipped), and the
@@ -69,7 +70,19 @@ extension PJSUA {
         public var userAgent: String = "swift-pjsua"
         public var logLevel: UInt32 = 4
         public var stunServers: [String] = []      // ⏳ → pjsua_config.stun_srv[]
-        public var nameservers: [String] = []      // ⏳ → pjsua_config.nameserver[]
+        /// → `pjsua_config.nameserver[]`. Empty = the engine reads the system's DNS servers
+        /// itself (res_9_getservers — read-only, it never mutates system resolver state; no
+        /// Local Network prompt for the device's own DNS, TN3179); re-read +
+        /// `pjsua_update_nameservers()` inside `handleIPChange`. ⏳ TD-14
+        public var nameservers: [String] = []
+        /// → `pjsua_config.server_failover`: retry on the next server when one is silent or
+        /// 503s (pjproject#5293). On deliberately, against pjsua's own default — field data
+        /// says the default keeps retrying dead servers. ⏳ TD-14
+        public var serverFailover: Bool = true
+        /// → `pjsua_config.resolver_fallback`: system resolver while no nameserver answers
+        /// (pjproject#5303). GATED on pjproject#5490 landing in the binary (a late lookup
+        /// sends from freed transaction memory). ⏳ TD-14
+        public var resolverSystemFallback: Bool = false
         public var media = MediaConfiguration()    // → pjsua_media_config
         /// Codec id *prefix* → priority (0 disables … 255 highest), e.g. ["opus": 255].
         /// **Global in pjsua1**, applied after `pjsua_init` — never per-account. D-CONFIG-7.

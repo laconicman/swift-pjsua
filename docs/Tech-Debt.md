@@ -230,11 +230,56 @@ configure them. The user-facing connectivity goals are therefore pure engine-sur
 a rebuild:
 - **STUN:** `pjsua_config.stun_srv_cnt` / `stun_srv[]`; ICE via `pjsua_media_config.enable_ice`
   and per-account `pjsua_acc_config.ice_cfg`; TURN via `turn_cfg`.
-- **DNS:** async SRV resolution via `pjsua_config.nameserver_cnt` / `nameserver[]`; a *custom*
-  resolver via `pjsip_endpt_set_resolver` over a `pj_dns_resolver`.
-- Mind the **SRV-vs-A fallback** (roadmap §7 M2): some providers publish no SRV records, so an
-  SRV-only path fails to register — fall back to plain A/AAAA resolution.
-- Refs: roadmap §7 M2; pjsua.h; DeepWiki *NAT Traversal (ICE, STUN, TURN)*.
+- **DNS:** async SRV resolution via `pjsua_config.nameserver_cnt` / `nameserver[]` (updated
+  post-init via `pjsua_update_nameservers()`, pjproject#5290, ≤4 entries); a *custom* resolver
+  via `pjsip_endpt_set_resolver`, or a system-lookup hook via `pj_dns_settings.sys_lookup`.
+  Researched 2026-12 (issue #25; field data from a production pjsip port, verified on iOS):
+  - **Nameserver source on iOS:** `res_ninit()` + `res_getservers()` (libresolv; in the
+    iPhoneOS SDK as `res_9_*`) — device-tested to need **no** Local Network permission for the
+    device's own DNS server (TN3179 exempts it); a LAN nameserver that is *not* the system one
+    does need it. Caveats: VPN/split DNS, res_getservers gives ≤3, re-read on path change.
+    Read-only by design: the engine queries the system's configured servers, it never mutates
+    resolver state.
+  - **`server_failover` — enable.** Without it pjsip moved to the next server only on a TCP
+    RST; dropped/silent/503 servers and UDP kept retrying the first (bench: three SRV
+    targets). Failed servers are forgotten on an IP change (`pjsip_endpt_clear_failed_servers`).
+  - **`resolver_fallback` — enable, but gated on pjproject#5490 (OPEN).** A system lookup can
+    take ~25 s; if the transaction ends meanwhile, the late answer is sent from freed memory
+    — field crash in `pjsip_routing_hdr_print`. Not in the binary. Without it, the fallback
+    covers nameservers that stop answering after a network change.
+  - **Threading is compatible:** fallback lookups run on pjlib-util resolver threads (≤4,
+    `PJ_DNS_RESOLVER_SYS_FALLBACK_THREADS`), but results are delivered through a timer on the
+    thread that polls the endpoint — the single-pjsua-thread invariant holds. `pjsua_destroy()`
+    waits for running lookups (off-main-thread only — our actor already is). The fallback is
+    A/AAAA-only (`pj_getaddrinfo`); an SRV miss still works because `PJ_DNS_SRV_FALLBACK_*`
+    turns it into an A query the fallback then answers.
+  - **A Swift-native resolver stays possible:** `pj_dns_settings.sys_lookup` (hook under
+    sys_fallback) or `pjsip_endpt_set_ext_resolver` (whole resolver). A DNSServiceQueryRecord
+    implementation would be the VPN-aware upgrade path, but results must marshal back onto the
+    pjsua polling thread anyway and the query token's lifetime is pool-scoped (the #5490 class
+    of hazard) — deferred unless getaddrinfo proves insufficient.
+  - **SRV-vs-A needs nothing:** `sip_resolve.c` calls `pj_dns_srv_resolve` with
+    `PJ_DNS_SRV_FALLBACK_A | PJ_DNS_SRV_FALLBACK_AAAA` for the default unspecified
+    address family (single-stack gets only its own family) — a provider without SRV
+    records falls back per target. The roadmap worry dissolves.
+  - **"Resolves but blackholes" is a real class:** fake-IP/proxy DNS (Clash/Surge-style,
+    and corp VPNs doing the same) answers *every* name — observed live: `unresolved-host`
+    resolved to `240.0.0.145` and the send simply timed out. The resolver machinery is
+    exactly the independence layer for this, but it splits by mechanism: `resolver_fallback`
+    (getaddrinfo) asks the same poisoned system resolver — no help; `nameserver[]` override
+    sends raw DNS (pj_ioqueue_sendto :53) to *chosen* servers, which bypasses a
+    system-resolver-level substitution **if** the tunnel doesn't hijack all port-53 and a
+    clean upstream is reachable — field-verify (offhook#23); `sys_lookup`/ext_resolver is
+    the deep path (DoH/DoT/chosen servers), deferred. `server_failover` remains the
+    backstop when the resolved address itself is dead. Orthogonal escape: TCP/TLS through
+    a fake-IP mapping may connect where UDP blackholes — transport selection, not DNS.
+    Upstream's own tsx_uac_test assumes real-DNS NXDOMAIN and fails under such resolvers —
+    test-design fragility, not a stack bug. Live test: laconicman/offhook#23.
+  - **Network change:** re-read `res_getservers` → `pjsua_update_nameservers()` →
+    `handleIPChange()`; the resolver forgets cached failures on a nameserver reset
+    (pjproject#5328). App-side ~5 s debounce (Offhook dedups on path signature already).
+- Refs: roadmap §7 M2; pjsua.h (`server_failover`, `resolver_fallback`); TN3179
+  «Local network operations»; DeepWiki *NAT Traversal (ICE, STUN, TURN)*.
 
 ## TD-15 — pure-logic types are not headlessly testable · open (relates TD-8, TD-12)
 Because every target transitively imports the iOS-only `PJSIP`, even PJSIP-independent logic

@@ -69,7 +69,8 @@ public final class VoIPPushHandler: NSObject, PKPushRegistryDelegate {
             // is what keeps them one call (Tech-Debt TD-30).
             let uuid = try await callKit.reportIncomingCall(serverUUID: nil,
                                                             sipCallID: push.sipCallID,
-                                                            handle: push.handle)
+                                                            handle: push.handle,
+                                                            hasVideo: push.hasVideo)
             // Reported now, or already by the INVITE; the router logs which.
             Self.logger.notice("VoIP push: the call is in CallKit as \(uuid, privacy: .public)")
         } catch {

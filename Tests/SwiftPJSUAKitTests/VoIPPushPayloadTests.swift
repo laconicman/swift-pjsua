@@ -38,4 +38,75 @@ final class VoIPPushPayloadTests: XCTestCase {
         XCTAssertEqual(push.sipCallID, "c2")
         XCTAssertEqual(push.handle, "sip:carol@example.com")
     }
+
+    // MARK: FPNS format
+
+    /// The SBC backend's own schema: caller fields at the top level, `call-id` and
+    /// `is_video` alongside them.
+    func testFPNSPayloadTopLevel() {
+        let push = VoIPPushPayload([
+            "aps": ["push-type": "INCOMING_CALL"],
+            "caller_sip_username": "6312@flat.ru",
+            "caller_name": "Alice",
+            "caller_sip_displayname": "\"Alice A.\"",
+            "call-id": "fpns-call-1",
+            "is_video": true,
+        ])
+        XCTAssertEqual(push.sipCallID, "fpns-call-1")
+        XCTAssertEqual(push.handle, "Alice")
+        XCTAssertTrue(push.hasVideo)
+    }
+
+    /// The same keys nested inside `aps` decode identically — FPNS puts caller fields in
+    /// either place.
+    func testFPNSPayloadNestedInAps() {
+        let push = VoIPPushPayload([
+            "aps": [
+                "call-id": "fpns-call-2",
+                "is_video": true,
+                "caller_sip_username": "6312@flat.ru",
+                "caller_sip_displayname": "\"Bob B.\"",
+            ] as [String: Any],
+        ])
+        XCTAssertEqual(push.sipCallID, "fpns-call-2")
+        XCTAssertEqual(push.handle, "Bob B.")
+        XCTAssertTrue(push.hasVideo)
+    }
+
+    /// Without `caller_name`, the display name is the next FPNS candidate; literal quotes
+    /// are stripped.
+    func testFPNSPayloadDisplayNameWithoutCallerName() {
+        let push = VoIPPushPayload(["caller_sip_displayname": "\"Carol C.\"",
+                                    "caller_sip_username": "7@flat.ru"])
+        XCTAssertEqual(push.handle, "Carol C.")
+    }
+
+    /// With only the SIP username left, the handle is the full `user@domain` — the same
+    /// role `from-uri` plays for Flexisip.
+    func testFPNSPayloadFallsBackToUsername() {
+        let push = VoIPPushPayload(["caller_sip_username": "6312@flat.ru", "call-id": "c9"])
+        XCTAssertEqual(push.handle, "6312@flat.ru")
+    }
+
+    /// An "empty FPNS storm" — caller fields present but blank, no `call-id` — decodes to
+    /// no Call-ID, `"Unknown"` and no video, exactly like a blank Flexisip payload.
+    func testFPNSPayloadEmptyFields() {
+        let push = VoIPPushPayload(["aps": ["caller_name": "", "caller_sip_username": ""] as [String: Any]])
+        XCTAssertNil(push.sipCallID)
+        XCTAssertEqual(push.handle, "Unknown")
+        XCTAssertFalse(push.hasVideo)
+    }
+
+    /// Flexisip payloads carry no `is_video`: `hasVideo` stays false and the INVITE's SDP
+    /// decides later.
+    func testFlexisipPayloadHasNoVideoFlag() {
+        let push = VoIPPushPayload(["aps": ["call-id": "c1"], "display-name": "Alice"])
+        XCTAssertFalse(push.hasVideo)
+    }
+
+    /// A Flexisip-style payload that also carries `is_video` inside `aps` still reports it.
+    func testIsVideoReadInsideAps() {
+        let push = VoIPPushPayload(["aps": ["call-id": "c1", "is_video": true]])
+        XCTAssertTrue(push.hasVideo)
+    }
 }

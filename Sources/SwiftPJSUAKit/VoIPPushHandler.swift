@@ -58,26 +58,45 @@ public final class VoIPPushHandler: NSObject, PKPushRegistryDelegate {
     public func pushRegistry(_ registry: PKPushRegistry,
                              didReceiveIncomingPushWith payload: PKPushPayload,
                              for type: PKPushType) async {
-        guard type == .voIP else { return }
+        _ = await handleIncomingPush(payload.dictionaryPayload, for: type)
+    }
 
-        let push = VoIPPushPayload(payload.dictionaryPayload)
+    /// Report a VoIP push's incoming call to CallKit and return the outcome — the form apps
+    /// that own their `PKPushRegistry` should call (``pushRegistry(_:didReceiveIncomingPushWith:for:)``
+    /// discards it to satisfy the delegate signature).
+    ///
+    /// The returned ``IncomingCallReport/isNew`` tells the app whether this push bound a call
+    /// nobody had reported yet: `false` when the matching INVITE already reported it or an
+    /// earlier delivery of the same push did — in which case waking the engine for it is
+    /// wasted work, so apps should gate engine wake-up on `report.isNew`.
+    ///
+    /// - Returns: the report, or `nil` when `type` isn't `.voIP` or CallKit refused to ring —
+    ///   both meaning "no new pending call to act on".
+    @discardableResult
+    public func handleIncomingPush(_ payload: [AnyHashable: Any],
+                                   for type: PKPushType) async -> IncomingCallReport? {
+        guard type == .voIP else { return nil }
+
+        let push = VoIPPushPayload(payload)
         // The Call-ID stays private: what a library logs in public is the host app's call.
         Self.logger.notice("VoIP push: call-id \(push.sipCallID ?? "none", privacy: .private(mask: .hash))")
 
         do {
             // No server UUID: the push and the INVITE both derive the UUID from the Call-ID, which
             // is what keeps them one call (Tech-Debt TD-30).
-            let uuid = try await callKit.reportIncomingCall(serverUUID: nil,
-                                                            sipCallID: push.sipCallID,
-                                                            handle: push.handle,
-                                                            hasVideo: push.hasVideo)
+            let report = try await callKit.reportIncomingCall(serverUUID: nil,
+                                                              sipCallID: push.sipCallID,
+                                                              handle: push.handle,
+                                                              hasVideo: push.hasVideo)
             // Reported now, or already by the INVITE; the router logs which.
-            Self.logger.notice("VoIP push: the call is in CallKit as \(uuid, privacy: .public)")
+            Self.logger.notice("VoIP push: the call is in CallKit as \(report.uuid, privacy: .public)")
+            return report
         } catch {
             // PushKit's contract is satisfied — reportNewIncomingCall ran before this returns. The
             // system declined to ring (blocked caller, DND), which is its prerogative; nothing for
             // us to do beyond surfacing the refusal in the log.
             Self.logger.error("VoIP push report declined by CallKit: \(error, privacy: .public)")
+            return nil
         }
     }
 

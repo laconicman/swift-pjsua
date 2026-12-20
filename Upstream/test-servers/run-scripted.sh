@@ -9,7 +9,7 @@
 set -u
 HERE=${0:a:h}
 SCEN=$1
-PJSUA=${2:-$HERE/../../../pjproject/pjsip-apps/bin/pjsua-$(cd "$HERE/../../../pjproject" && make infotarget 2>/dev/null | tail -1)}
+PJSUA=${2:-${PJSUA:-$HERE/../../../pjproject/pjsip-apps/bin/pjsua-$(cd "$HERE/../../../pjproject" && make infotarget 2>/dev/null | tail -1)}}
 LABEL=${3:-run}
 SCENARIOS=(norequire active-then-na failover-439 initial-439 nat-rewrite nat-rewrite-401)
 IDX=${SCENARIOS[(i)$SCEN]}

@@ -50,6 +50,11 @@ the two `out/*.registrar.log` files:
 ./run-scripted.sh active-then-na & ./run-scripted.sh active-then-na $BASE_PJSUA base & wait
 ```
 
+The runner exits non-zero unless the registrar saw every expected REGISTER —
+a missed refresh fails the run instead of printing `done`. The
+`out/*.registrar.log` files stay the place to diff Contact behaviour between
+the two builds.
+
 ## Running
 
 Needs a built `pjsua` from the `pjproject` checkout next to this repo. Override

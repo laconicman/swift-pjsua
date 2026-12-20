@@ -19,6 +19,7 @@ RPORT=$((51000 + IDX * 10 + OFF))
 LPORT=$((52000 + IDX * 10 + OFF))
 # The failover retry waits out reg_first_retry_interval (~60 s).
 SECS=$([[ $SCEN == failover-439 ]] && echo 140 || echo 110)
+EXPECT=3
 
 # Compiled once: six interpreted registrars starting at once are slow.
 BIN=${TMPDIR:-/tmp}/registrar-scripted
@@ -27,7 +28,7 @@ BIN=${TMPDIR:-/tmp}/registrar-scripted
 
 OUT=$HERE/out/$LABEL-$SCEN
 mkdir -p $HERE/out
-$BIN $SCEN $RPORT 3 > $OUT.registrar.log 2>&1 &
+$BIN $SCEN $RPORT $EXPECT > $OUT.registrar.log 2>&1 &
 REG=$!
 sleep 1
 (sleep $SECS; echo q) | "$PJSUA" \
@@ -38,4 +39,11 @@ sleep 1
     --reg-timeout 40 --log-level 4 \
     > $OUT.pjsua.log 2>&1
 kill $REG 2>/dev/null; wait $REG 2>/dev/null
-echo "$LABEL $SCEN done: $OUT.registrar.log"
+# The registrar prints TOTAL only after seeing every expected REGISTER, so a
+# missed refresh fails the run instead of looking complete.
+if grep -q "TOTAL REGISTERs: $EXPECT" $OUT.registrar.log; then
+    echo "$LABEL $SCEN done: $OUT.registrar.log"
+else
+    echo "$LABEL $SCEN FAILED (expected $EXPECT REGISTERs): $OUT.registrar.log"
+    exit 1
+fi

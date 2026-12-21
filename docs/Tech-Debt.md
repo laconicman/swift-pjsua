@@ -919,3 +919,27 @@ ends at TLS 1.2.
   Protocol Downgrade Attacks", <https://www.rfc-editor.org/rfc/rfc7507>). The range is
   configuration; if a deployment needs TLS 1.2, it says so.
 - Relates: TD-14 (config surface gaps generally).
+
+## TD-35 — a CallKit-refused push report leaves the call half-reported; nothing retries it · open
+
+Measured on device 2026-10-12 (iPhone 16 Pro, iOS 27.2.1, Offhook debug build): a VoIP
+push's `CXProvider.reportNewIncomingCall` was refused — callservicesd logged "call did
+not pass DND filter" (a Focus/DND rejection) and replied
+`CXErrorCodeIncomingCallError.Code.callUUIDAlreadyExists` (3), a code the daemon reuses
+for this rejection; it still reported the call to clients. The app saw the error:
+`handleIncomingPush` returned `nil`, `CallSessionRouter` evicted the registry entry, and
+`wakeForPush` skipped the engine wake — a call callservicesd may have surfaced sitting on
+a sleeping engine until something retried.
+
+A duplicate push for the same call-id healed it: the evicted entry made the second report
+`isNew` again, and it passed the filter and rang. So today's recovery depends on the
+server sending the push twice — Flexisip does not guarantee that.
+
+- **Discharge options.** (a) Surface the refusal reason better — `callUUIDAlreadyExists`
+  is misleading for a DND rejection; (b) let the app wake the engine on a refused report
+  when the payload carried a call-id (a real INVITE may still follow even though CallKit
+  declined to ring); (c) both. The `isNew`-gated wake in offhook makes (b) safe to scope:
+  it only fires when the engine is `.idle`/`.failed` anyway.
+- Relates: TD-30 (UUID derivation), offhook OH-12.
+- Evidence: `sip-infra/tests/03-push/RESULTS.md` "duplicate-push dedup", device logarchive
+  2026-10-12 (`logs/device/20261012-dedup-callkit.log`).

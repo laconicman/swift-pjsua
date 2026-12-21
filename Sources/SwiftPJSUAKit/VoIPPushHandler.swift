@@ -66,9 +66,11 @@ public final class VoIPPushHandler: NSObject, PKPushRegistryDelegate {
     /// discards it to satisfy the delegate signature).
     ///
     /// The returned ``IncomingCallReport/isNew`` tells the app whether this push bound a call
-    /// nobody had reported yet: `false` when the matching INVITE already reported it or an
-    /// earlier delivery of the same push did — in which case waking the engine for it is
-    /// wasted work, so apps should gate engine wake-up on `report.isNew`.
+    /// nobody had reported yet — `false` when the matching INVITE, an earlier delivery of the
+    /// same push, or another push for the same `call-id` reported it first. A `false` push
+    /// carries nothing new, so apps can gate engine wake-up on `report.isNew`; note that
+    /// `false` doesn't guarantee CallKit is ringing — a report still in flight can be refused
+    /// (see ``IncomingCallReport/isNew``).
     ///
     /// - Returns: the report, or `nil` when `type` isn't `.voIP` or CallKit refused to ring —
     ///   both meaning "no new pending call to act on".
@@ -79,7 +81,15 @@ public final class VoIPPushHandler: NSObject, PKPushRegistryDelegate {
 
         let push = VoIPPushPayload(payload)
         // The Call-ID stays private: what a library logs in public is the host app's call.
-        Self.logger.notice("VoIP push: call-id \(push.sipCallID ?? "none", privacy: .private(mask: .hash))")
+        // A push without one derives a random CallKit UUID — no dedup with the INVITE, and
+        // every delivery rings again — which both live schemas make anomalous enough to log
+        // as an error (an FPNS keep-alive push lands here too; the app-side actionable check
+        // is what keeps those from ringing).
+        if let callID = push.sipCallID {
+            Self.logger.notice("VoIP push: call-id \(callID, privacy: .private(mask: .hash))")
+        } else {
+            Self.logger.error("VoIP push without call-id: CallKit UUID is random, no dedup with the INVITE")
+        }
 
         do {
             // No server UUID: the push and the INVITE both derive the UUID from the Call-ID, which

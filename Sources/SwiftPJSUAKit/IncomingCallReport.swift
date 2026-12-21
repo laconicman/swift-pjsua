@@ -11,8 +11,9 @@ public struct IncomingCallReport: Sendable, Equatable {
     public let uuid: UUID
     /// Whether this report was the call's first sighting: `true` when it created the
     /// ``CallRegistry`` entry and rang CallKit; `false` when the matching INVITE or an
-    /// earlier push had already reported the same call. `false` does not guarantee CallKit
-    /// accepted that earlier report — one still in flight can still be refused.
+    /// earlier push had already reported the same call — the router may still update that
+    /// entry (e.g. a video upgrade), and `false` does not guarantee CallKit accepted the
+    /// earlier report: one still in flight can still be refused.
     public let isNew: Bool
 
     public init(uuid: UUID, isNew: Bool) {

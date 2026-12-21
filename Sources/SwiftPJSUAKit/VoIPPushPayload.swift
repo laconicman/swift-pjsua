@@ -29,12 +29,14 @@ struct VoIPPushPayload {
     /// The INVITE's `Call-ID`: `call-id` at the top level or inside `aps` (Flexisip and FPNS
     /// spell it the same), else the placeholder schema's `sip_call_id`.
     var sipCallID: String?
-    /// Who is calling: Flexisip's `display-name` / `from-uri` / `from`, else FPNS's
-    /// `caller_name` / `caller_sip_displayname` / `caller_sip_username`, else `"Unknown"`.
+    /// Who is calling: Flexisip's `display-name` / `from-uri` / `from` (read at the top level,
+    /// then inside `aps`, like `call-id`), else FPNS's `caller_name` /
+    /// `caller_sip_displayname` / `caller_sip_username`, else `"Unknown"`.
     var handle: String
     /// Whether the push announces a video call — FPNS's `is_video`, at either level.
-    /// Flexisip payloads don't carry it, and the following INVITE's SDP stays authoritative:
-    /// the registry OR-merges `hasVideo`, so a `false` here never downgrades the INVITE's.
+    /// Flexisip payloads don't carry it. The registry OR-merges `hasVideo`, so the INVITE's
+    /// SDP can upgrade a `false` here to `true`, but nothing ever downgrades a `true` — a
+    /// wrong `is_video: true` would stick.
     var hasVideo: Bool
 
     init(_ payload: [AnyHashable: Any]) {

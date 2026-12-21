@@ -53,10 +53,12 @@ public final class CallKitController: NSObject, CXProviderDelegate {
 
     /// Report a new incoming call to CallKit, deduplicated via ``CallIdentity`` / ``CallRegistry``
     /// inside the router. If the call (same server UUID or same SIP `Call-ID`) was already reported
-    /// — e.g. the VoIP push and the socket INVITE both arrive — this is a no-op and returns the
-    /// existing UUID, so the user sees a single ring (design §9).
+    /// — e.g. the VoIP push and the socket INVITE both arrive — this is a no-op that returns the
+    /// existing call's report with `isNew == false`, so the user sees a single ring (design §9).
     ///
-    /// - Returns: the CallKit UUID used for this call (stable across push and INVITE).
+    /// - Returns: the ``IncomingCallReport`` for this call — the CallKit UUID and whether
+    ///   this report was the call's first sighting (a VoIP push that deduplicates onto the
+    ///   entry the INVITE already created reports `isNew == false`).
     /// - Throws: when CallKit refuses to surface the call (blocked caller, DND, etc.). The
     ///   PushKit contract — calling `reportNewIncomingCall` before the push handler returns — is
     ///   satisfied regardless of the outcome, so callers on the push path may safely swallow.
@@ -64,7 +66,7 @@ public final class CallKitController: NSObject, CXProviderDelegate {
     public func reportIncomingCall(serverUUID: UUID?,
                                    sipCallID: String?,
                                    handle: String,
-                                   hasVideo: Bool = false) async throws -> UUID {
+                                   hasVideo: Bool = false) async throws -> IncomingCallReport {
         try await router.reportIncomingCall(serverUUID: serverUUID,
                                             sipCallID: sipCallID,
                                             handle: handle,

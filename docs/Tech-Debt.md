@@ -29,11 +29,16 @@ knowledge). Until then, `Package.resolved` is the only thing pinning the revisio
   where the binary itself is untouched can resolve under us (see the pin's comment in
   `Package.swift`).
 
-## TD-2 — push payload schemas · VoIP resolved (Flexisip); silent still a placeholder · open
+## TD-2 — push payload schemas · VoIP dual-format (Flexisip + FPNS); silent still a placeholder · open
 - VoIP (`VoIPPushHandler.pushRegistry(_:didReceiveIncomingPushWith:for:)`) is no longer a
-  placeholder. `VoIPPushPayload` reads Flexisip's `AppleRequest` (2.6.2): `aps.call-id`, then
-  `display-name` or `from-uri`. The placeholder `sip_call_id` and `from` stay as a fallback. Its
-  `call_uuid` is no longer read (TD-30).
+  placeholder. `VoIPPushPayload` decodes both live schemas through the server-side
+  unification: Flexisip's `AppleRequest` (2.6.2) — `call-id` (top level or `aps`),
+  `display-name` / `from-uri` / `from` — and the FPNS backend's `caller_*` fields
+  (`caller_name` / `caller_sip_displayname` / `caller_sip_username`, read at either level)
+  plus `is_video` → `hasVideo`. The placeholder `sip_call_id` and `from` stay as a
+  fallback. `call_uuid` is not read, and `aps.uuid` is never a call identifier (TD-30).
+  FPNS's `registrar` / `caller_id` / `caller_position` / `caller_image` are app-level
+  concerns, not surfaced by the kit.
 - Silent (`VoIPPushHandler.handleSilentPush(_:account:updatingPush:)`): `action == "reregister"`
   is still a placeholder, to be matched to a real server before shipping.
 

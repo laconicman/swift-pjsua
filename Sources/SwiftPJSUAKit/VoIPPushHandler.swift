@@ -58,25 +58,55 @@ public final class VoIPPushHandler: NSObject, PKPushRegistryDelegate {
     public func pushRegistry(_ registry: PKPushRegistry,
                              didReceiveIncomingPushWith payload: PKPushPayload,
                              for type: PKPushType) async {
-        guard type == .voIP else { return }
+        _ = await handleIncomingPush(payload.dictionaryPayload, for: type)
+    }
 
-        let push = VoIPPushPayload(payload.dictionaryPayload)
+    /// Report a VoIP push's incoming call to CallKit and return the outcome — the form apps
+    /// that own their `PKPushRegistry` should call (``pushRegistry(_:didReceiveIncomingPushWith:for:)``
+    /// discards it to satisfy the delegate signature).
+    ///
+    /// The returned ``IncomingCallReport/isNew`` tells the app whether this push bound a call
+    /// nobody had reported yet — `false` when the matching INVITE, an earlier delivery of the
+    /// same push, or another push for the same `call-id` reported it first. A `false` push
+    /// carries nothing new, so apps can gate engine wake-up on `report.isNew`; note that
+    /// `false` doesn't guarantee CallKit is ringing — a report still in flight can be refused
+    /// (see ``IncomingCallReport/isNew``).
+    ///
+    /// - Returns: the report, or `nil` when `type` isn't `.voIP` or CallKit refused to ring —
+    ///   both meaning "no new pending call to act on".
+    @discardableResult
+    public func handleIncomingPush(_ payload: [AnyHashable: Any],
+                                   for type: PKPushType) async -> IncomingCallReport? {
+        guard type == .voIP else { return nil }
+
+        let push = VoIPPushPayload(payload)
         // The Call-ID stays private: what a library logs in public is the host app's call.
-        Self.logger.notice("VoIP push: call-id \(push.sipCallID ?? "none", privacy: .private(mask: .hash))")
+        // A push without one derives a random CallKit UUID — no dedup with the INVITE, and
+        // every delivery rings again — which both live schemas make anomalous enough to log
+        // as an error (an FPNS keep-alive push lands here too; the app-side actionable check
+        // is what keeps those from ringing).
+        if let callID = push.sipCallID {
+            Self.logger.notice("VoIP push: call-id \(callID, privacy: .private(mask: .hash))")
+        } else {
+            Self.logger.error("VoIP push without call-id: CallKit UUID is random, no dedup with the INVITE")
+        }
 
         do {
             // No server UUID: the push and the INVITE both derive the UUID from the Call-ID, which
             // is what keeps them one call (Tech-Debt TD-30).
-            let uuid = try await callKit.reportIncomingCall(serverUUID: nil,
-                                                            sipCallID: push.sipCallID,
-                                                            handle: push.handle)
+            let report = try await callKit.reportIncomingCall(serverUUID: nil,
+                                                              sipCallID: push.sipCallID,
+                                                              handle: push.handle,
+                                                              hasVideo: push.hasVideo)
             // Reported now, or already by the INVITE; the router logs which.
-            Self.logger.notice("VoIP push: the call is in CallKit as \(uuid, privacy: .public)")
+            Self.logger.notice("VoIP push: the call is in CallKit as \(report.uuid, privacy: .public)")
+            return report
         } catch {
             // PushKit's contract is satisfied — reportNewIncomingCall ran before this returns. The
             // system declined to ring (blocked caller, DND), which is its prerogative; nothing for
             // us to do beyond surfacing the refusal in the log.
             Self.logger.error("VoIP push report declined by CallKit: \(error, privacy: .public)")
+            return nil
         }
     }
 

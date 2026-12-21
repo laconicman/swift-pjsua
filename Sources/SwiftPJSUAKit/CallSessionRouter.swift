@@ -241,7 +241,8 @@ public actor CallSessionRouter {
     /// Whichever path (VoIP push or socket INVITE) arrives first reports; the second only binds its
     /// freshly-learned identifiers onto the same entry (no second ring — §9).
     ///
-    /// - Returns: the CallKit `UUID` for this logical call (stable across push and INVITE).
+    /// - Returns: the ``IncomingCallReport`` for this logical call — the CallKit `UUID` (stable
+    ///   across push and INVITE) and whether this report was the call's first sighting.
     /// - Throws: the error from `CXProvider.reportNewIncomingCall(with:update:)` if the system
     ///   refused to surface the call (blocked caller, Do Not Disturb, etc.). On refusal the
     ///   registry entry and reverse index are evicted so caller and engine state stay consistent.
@@ -250,7 +251,7 @@ public actor CallSessionRouter {
                             sipCallID: String?,
                             handle: String,
                             hasVideo: Bool,
-                            call: CallID? = nil) async throws -> UUID {
+                            call: CallID? = nil) async throws -> IncomingCallReport {
         let uuid = CallIdentity.uuid(serverProvided: serverUUID, sipCallID: sipCallID)
         if let call { uuidByCall[call] = uuid }
 
@@ -266,7 +267,7 @@ public actor CallSessionRouter {
                 // handle: nil — do not overwrite the remote handle the push reported.
                 provider.reportCall(with: uuid, updated: callUpdate(handle: nil, hasVideo: true))
             }
-            return uuid
+            return IncomingCallReport(uuid: uuid, isNew: false)
         }
 
         let update = callUpdate(handle: handle, hasVideo: hasVideo)
@@ -279,7 +280,7 @@ public actor CallSessionRouter {
             throw error
         }
         await concludeAcceptedReport(uuid: uuid, epoch: epoch)
-        return uuid
+        return IncomingCallReport(uuid: uuid, isNew: true)
     }
 
     /// The `CXCallUpdate` for an incoming report — and for the push-first video
